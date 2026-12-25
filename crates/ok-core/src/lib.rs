@@ -5,6 +5,7 @@ mod envelope;
 mod error;
 mod hash;
 mod manifest;
+mod paths;
 mod preview;
 mod seed;
 
@@ -18,5 +19,6 @@ pub use envelope::{Envelope, EnvelopeError, envelope_from_result};
 pub use error::{EXIT_EXECUTION, EXIT_SUCCESS, EXIT_USAGE, OkError, Result, exit_code_for_result};
 pub use hash::{sha256_bytes, sha256_file};
 pub use manifest::{AssetManifest, ManifestOutput, ManifestSource, SCHEMA_VERSION};
+pub use paths::{resolve_within, sanitize_relative_path};
 pub use preview::preview_id;
 pub use seed::{DEFAULT_SEED, parse_seed, resolve_seed};
