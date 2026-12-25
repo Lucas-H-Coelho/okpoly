@@ -1,15 +1,26 @@
-//! Operações `put`/`get`/`stat` sobre o store local de prévias.
+//! Operações `put`/`get`/`stat`/`gc` sobre o store local de prévias.
 //!
 //! `put` grava os bytes do arquivo e o `meta.json` (TTL padrão de
 //! [`ok_core::DEFAULT_TTL_SECS`] quando nenhum é informado); `get`
-//! devolve metadados e bytes; `stat` devolve apenas os metadados.
-//! Expiração/`gc` entram em PREV-2.2, por isso `get` ainda não
-//! checa TTL aqui.
+//! devolve metadados e bytes, com expiração preguiçosa (prévia vencida
+//! vira erro de expiração); `stat` devolve apenas os metadados; `gc`
+//! remove os diretórios vencidos.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::store::{PreviewMeta, preview_dir, read_meta, write_meta};
+
+/// `true` quando a prévia descrita por `meta` já venceu em `now`.
+///
+/// Reconstrói o instante de criação a partir de `meta.created_unix`
+/// (`UNIX_EPOCH + created_unix`) e delega a comparação a
+/// [`ok_core::is_expired`]; no vencimento (`now == created + ttl`) já
+/// está expirada.
+pub fn is_expired_meta(meta: &PreviewMeta, now: SystemTime) -> bool {
+    let created = UNIX_EPOCH + Duration::from_secs(meta.created_unix);
+    ok_core::is_expired(created, Duration::from_secs(meta.ttl_secs), now)
+}
 
 /// Store local de prévias, enraizado em `root`.
 #[derive(Debug, Clone)]
@@ -66,11 +77,18 @@ impl Store {
 
     /// Devolve `(metadados, bytes)` da prévia `id`.
     ///
-    /// Sem checagem de expiração (PREV-2.2). Id inexistente devolve
-    /// erro de I/O ao ler o `meta.json`.
+    /// Expiração preguiçosa: após ler o `meta.json`, se a prévia já
+    /// venceu ([`is_expired_meta`]), devolve erro de execução
+    /// `prévia expirada: <id>`. Id inexistente devolve erro de I/O
+    /// ao ler o `meta.json`.
     pub fn get(&self, id: &str) -> ok_core::Result<(PreviewMeta, Vec<u8>)> {
         let dir = preview_dir(&self.root, id);
         let meta = read_meta(&dir)?;
+        if is_expired_meta(&meta, SystemTime::now()) {
+            return Err(ok_core::OkError::execution(format!(
+                "prévia expirada: {id}"
+            )));
+        }
         let path = ok_core::resolve_within(&dir, Path::new(&meta.name))?;
         let data = std::fs::read(path)?;
         Ok((meta, data))
@@ -79,6 +97,34 @@ impl Store {
     /// Devolve os metadados da prévia `id`.
     pub fn stat(&self, id: &str) -> ok_core::Result<PreviewMeta> {
         read_meta(&preview_dir(&self.root, id))
+    }
+
+    /// Remove os diretórios de prévias vencidas e devolve quantos
+    /// foram removidos.
+    ///
+    /// Itera os filhos de `root`, lê o `meta.json` de cada um e
+    /// ignora entradas sem `meta.json` legível. Um `root` inexistente
+    /// vale como store vazio (`Ok(0)`).
+    pub fn gc(&self) -> ok_core::Result<usize> {
+        let entries = match std::fs::read_dir(&self.root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(error.into()),
+        };
+        let now = SystemTime::now();
+        let mut removed = 0_usize;
+        for entry in entries {
+            let entry = entry?;
+            let path = entry.path();
+            let Ok(meta) = read_meta(&path) else {
+                continue;
+            };
+            if is_expired_meta(&meta, now) {
+                std::fs::remove_dir_all(&path)?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
     }
 }
 
@@ -184,5 +230,88 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn get_de_expirado_devolve_erro_de_expiracao() {
+        let root = unique_temp_dir("get-expirado-ttl-1s");
+        let store = Store::new(root.clone());
+
+        store
+            .put(
+                "exp001",
+                "a.txt",
+                "text/plain",
+                b"oi",
+                Some(Duration::from_secs(1)),
+            )
+            .expect("put com TTL de 1 s");
+        std::thread::sleep(Duration::from_millis(1_100));
+
+        let error = store
+            .get("exp001")
+            .expect_err("get de expirado deve falhar");
+        assert_eq!(error.exit_code(), 1);
+        assert!(
+            error.to_string().contains("prévia expirada: exp001"),
+            "mensagem: {error}"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn gc_remove_expirado_e_preserva_fresco() {
+        let root = unique_temp_dir("gc-remove-expirado");
+        let store = Store::new(root.clone());
+
+        store
+            .put(
+                "old001",
+                "old.txt",
+                "text/plain",
+                b"velho",
+                Some(Duration::from_secs(1)),
+            )
+            .expect("put vencido");
+        store
+            .put("fresh001", "fresh.txt", "text/plain", b"novo", None)
+            .expect("put fresco");
+        // Entrada sem meta.json legível: gc deve ignorá-la.
+        std::fs::create_dir_all(root.join("lixo-sem-meta")).expect("criar dir sem meta");
+
+        std::thread::sleep(Duration::from_millis(1_100));
+
+        assert_eq!(store.gc().expect("gc"), 1);
+        assert!(!preview_dir(&root, "old001").exists(), "vencido removido");
+        assert!(root.join("lixo-sem-meta").exists(), "sem meta preservado");
+        let (meta, data) = store.get("fresh001").expect("fresco preservado");
+        assert_eq!(meta.id, "fresh001");
+        assert_eq!(data, b"novo");
+
+        assert_eq!(store.gc().expect("gc sem vencidos"), 0);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn is_expired_meta_antes_no_vencimento_e_depois() {
+        let meta = PreviewMeta {
+            id: "mno345".to_owned(),
+            name: "a.txt".to_owned(),
+            content_type: "text/plain".to_owned(),
+            created_unix: 1_000,
+            ttl_secs: 600,
+            size: 1,
+        };
+
+        let before = UNIX_EPOCH + Duration::from_secs(1_599);
+        assert!(!is_expired_meta(&meta, before));
+
+        let at = UNIX_EPOCH + Duration::from_secs(1_600);
+        assert!(is_expired_meta(&meta, at));
+
+        let after = UNIX_EPOCH + Duration::from_secs(1_601);
+        assert!(is_expired_meta(&meta, after));
     }
 }
