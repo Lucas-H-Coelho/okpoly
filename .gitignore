@@ -1,0 +1,18 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / studio
+node_modules/
+dist/
+.vite/
+
+# okpoly
+.cache/
+*.tmp
+
+# logs e ambiente
+*.log
+.env
+.env.*
+.DS_Store
