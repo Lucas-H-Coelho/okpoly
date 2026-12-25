@@ -27,6 +27,21 @@ okpoly <tool> build  ──► asset final + manifest
 - **CLI (ferramentas):** valida, compila, mede e fotografa. Nunca "adivinha": erro é erro, com código e mensagem acionável.
 - **Humano:** define a ideia, acompanha pelo `studio`, ajusta na UI, aprova/salva o que for bom.
 
+## Onde o projeto fica
+
+Os projetos ficam em `data/<ferramenta>/<projeto>/<asset>/` (diretório local, ignorado pelo Git), por exemplo:
+
+```
+data/ok-audio/primeiro_projeto/explosion_1/
+  explosion.aok      # fonte escrito pelo agente
+  explosion.wav      # saída
+  explosion.ogg
+  manifest.json
+```
+
+Os comandos abaixo usam esse caminho; o build grava o resultado ao lado do DSL.
+Prévias temporárias (`shot`/`analyze`) ficam em `~/.cache/okpoly/previews/`.
+
 ## Regras da casa
 
 1. **O DSL é a fonte da verdade.** UI e IA editam o mesmo arquivo de texto.

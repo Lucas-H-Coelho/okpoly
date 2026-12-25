@@ -73,8 +73,16 @@ okpoly/
 ├── skills/              # skills do agente (manual de operação)
 ├── schemas/             # JSON Schemas das DSLs e manifests
 ├── examples/            # projetos de exemplo (mini-games e assets)
+├── data/                # (IGNORADO pelo git) projetos locais: data/<ferramenta>/<projeto>/<asset>/
 └── tests/fixtures/      # fixtures pequenas e legais
 ```
+
+### `data/` — onde os projetos vivem (local, fora do GitHub)
+
+Os projetos escritos pelo agente ficam em `data/<ferramenta>/<projeto>/<asset>/`, por exemplo
+`data/ok-audio/primeiro_projeto/explosion_1/` com `explosion.aok` (fonte), `explosion.wav`/`.ogg`
+(gerados) e `manifest.json`. O `.gitignore` ignora `data/*` (só o `data/README.md` é versionado).
+Prévias temporárias ficam em `~/.cache/okpoly/previews/`.
 
 ## Formatos (interoperabilidade)
 

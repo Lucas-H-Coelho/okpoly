@@ -11,6 +11,10 @@ dist/
 .cache/
 *.tmp
 
+# projetos locais (idos do agente/humano — nunca publicar)
+/data/*
+!/data/README.md
+
 # logs e ambiente
 *.log
 .env

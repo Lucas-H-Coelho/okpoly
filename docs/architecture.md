@@ -55,6 +55,20 @@ Os assets de entrega usam **somente formatos abertos padrão** (ver [formats.md]
 - **Validação obrigatória:** `gltf-validator` (Khronos) nos `.glb`; import headless no Blender e Godot; `ffprobe`/`sox` no áudio.
 - O pacote `.okpoly` é um zip com `manifest.json` + `assets/` apenas com esses formatos; `okpoly export --target unity|godot|unreal|blender` organiza a pasta de importação.
 
+## Onde os projetos vivem (`data/`)
+
+Os projetos gerados pelo agente/humano ficam em `data/`, **ignorado pelo Git** (apenas `data/README.md` é versionado):
+
+```
+data/<ferramenta>/<projeto>/<asset>/
+    <asset>.<dsl>        # fonte (ex.: explosion.aok)
+    <asset>.<formato>    # saída (ex.: explosion.wav, explosion.ogg, explosion.glb)
+    manifest.json        # hash, seed, fontes e saídas
+```
+
+Exemplo: `data/ok-audio/primeiro_projeto/explosion_1/`.
+Os comandos recebem esse caminho e gravam a saída ao lado do DSL; prévias temporárias continuam em `~/.cache/okpoly/previews/`.
+
 ## Workspace Cargo (planejado)
 
 ```
