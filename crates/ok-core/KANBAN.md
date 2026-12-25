@@ -3,7 +3,7 @@
 Regras: [`../../docs/build-playbook.md`](../../docs/build-playbook.md). WIP = 1.
 
 ## Pronto para fazer
-- [ ] **CORE-5.2** — helpers de TTL: parse/format/expiração → aceite: testes de expiração
+_(vazio)_
 
 ## Backlog
 _(vazio)_
@@ -25,6 +25,7 @@ _(vazio)_
 - [x] **CORE-4.2** — erros padrão (`thiserror`), alias `Result` e exit codes `0/1/2` → aceite: testes de mapeamento
 - [x] **CORE-4.3** — envelope `--json` `{ok, data, error}` + helper `--seed` → aceite: testes de envelope e seed
 - [x] **CORE-5.1** — sanitização de paths: sem `..`, sem caminho absoluto, sem escrita fora do projeto → aceite: testes de traversal e absoluto
+- [x] **CORE-5.2** — helpers de TTL: parse/format/expiração → aceite: testes de expiração
 
 ## Bloqueios
 _(vazio)_
