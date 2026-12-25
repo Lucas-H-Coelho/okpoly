@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://okpoly.dev/schemas/okpoly.asset.schema.json",
+  "title": "okpoly.asset/1",
+  "description": "Manifest de um asset gerado pelo okpoly (`okpoly.asset/1`), espelhando `AssetManifest` em crates/ok-core/src/manifest.rs.",
+  "type": "object",
+  "required": [
+    "schema",
+    "kind",
+    "id",
+    "seed",
+    "sources",
+    "outputs",
+    "params"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "okpoly.asset/1"
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["audio", "mesh", "world", "anim", "tex"]
+    },
+    "id": {
+      "type": "string"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ManifestSource"
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ManifestOutput"
+      }
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "ManifestSource": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      }
+    },
+    "ManifestOutput": {
+      "type": "object",
+      "required": ["path", "sha256", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
