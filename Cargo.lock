@@ -89,6 +89,8 @@ name = "ok-preview"
 version = "0.1.0"
 dependencies = [
  "ok-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
