@@ -412,6 +412,38 @@ mod tests {
     }
 
     #[test]
+    fn traversal_por_id_responde_404_e_nao_vaza_segredo_fora_do_root() {
+        let base = unique_temp_dir("traversal-http");
+        std::fs::create_dir_all(&base).expect("criar base");
+        let root = base.join("store");
+        let store = Store::new(root.clone());
+        let secret_path = base.join("segredo.txt");
+        std::fs::write(&secret_path, b"SEGREDO-FORA-DO-ROOT").expect("escrever segredo");
+        store
+            .put("legit", "a.txt", "text/plain", b"conteudo", None)
+            .expect("put legítimo");
+
+        for request in [
+            "GET /p/.. HTTP/1.1\r\n\r\n",
+            "GET /p/../x HTTP/1.1\r\n\r\n",
+            "GET /p/../segredo.txt HTTP/1.1\r\n\r\n",
+            "GET /p/legit/../segredo.txt HTTP/1.1\r\n\r\n",
+            "GET /p/%2e%2e HTTP/1.1\r\n\r\n",
+        ] {
+            let response = handle_request(&store, request);
+            assert_eq!(response.status, 404, "request {request:?}: {response:?}");
+            assert!(
+                !response
+                    .body
+                    .windows(b"SEGREDO".len())
+                    .any(|w| w == b"SEGREDO"),
+                "segredo vazou em {request:?}: {response:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn get_expirado_responde_410() {
         let (root, store) = empty_store("expirado");
         store
