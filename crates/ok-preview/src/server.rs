@@ -9,11 +9,21 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use crate::ops::Store;
 
 /// Porta padrão do servidor de prévias.
 pub const DEFAULT_PORT: u16 = 4180;
+
+/// Intervalo padrão do GC automático do servidor, em segundos.
+pub const DEFAULT_GC_INTERVAL_SECS: u64 = 60;
+
+/// Intervalo de polling do loop principal quando não há conexões
+/// pendentes (`WouldBlock`), em milissegundos.
+pub const POLL_INTERVAL_MS: u64 = 100;
 
 /// Resposta HTTP simples: status numérico, cabeçalhos e corpo em bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,17 +158,109 @@ pub fn handle_request(store: &Store, request: &str) -> Response {
     preview_response(store, id, Some(sanitized))
 }
 
-/// Atende conexões em loop até erro de [`TcpListener::accept`] ou I/O.
-///
-/// Lê a requisição até `\r\n\r\n` (buffer de 8 KiB), responde com
-/// [`handle_request`] e fecha a conexão.
-pub fn serve(listener: TcpListener, store: Store) -> ok_core::Result<()> {
-    for stream in listener.incoming() {
-        let mut stream = stream?;
-        handle_connection(&mut stream, &store)?;
+/// Thread de GC automático: dorme `interval`, roda `store.gc()`
+/// (ignorando erros) e sai quando `shutdown` é `true`, verificando a
+/// flag antes de dormir e após acordar.
+fn gc_loop(store: Store, shutdown: Arc<AtomicBool>, interval: Duration) {
+    while !shutdown.load(Ordering::SeqCst) {
+        std::thread::sleep(interval);
+        if shutdown.load(Ordering::SeqCst) {
+            return;
+        }
+        let _ = store.gc();
     }
-    Ok(())
 }
+
+/// Serve com o intervalo padrão de GC ([`DEFAULT_GC_INTERVAL_SECS`]).
+///
+/// Liga o listener em modo não-bloqueante, spawna a thread de GC
+/// automático e atende conexões até `shutdown` ser `true` (então
+/// retorna `Ok(())`) ou até erro de [`TcpListener::accept`] /
+/// [`handle_connection`] (então retorna o erro).
+pub fn serve(
+    listener: TcpListener,
+    store: Store,
+    shutdown: Arc<AtomicBool>,
+) -> ok_core::Result<()> {
+    serve_with_gc_interval(
+        listener,
+        store,
+        shutdown,
+        Duration::from_secs(DEFAULT_GC_INTERVAL_SECS),
+    )
+}
+
+/// Serve com intervalo de GC explícito (útil em testes).
+pub fn serve_with_gc_interval(
+    listener: TcpListener,
+    store: Store,
+    shutdown: Arc<AtomicBool>,
+    gc_interval: Duration,
+) -> ok_core::Result<()> {
+    listener.set_nonblocking(true)?;
+    std::thread::spawn({
+        let gc_store = store.clone();
+        let gc_shutdown = shutdown.clone();
+        move || gc_loop(gc_store, gc_shutdown, gc_interval)
+    });
+
+    loop {
+        if shutdown.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        match listener.accept() {
+            Ok((mut stream, _addr)) => {
+                stream.set_nonblocking(false)?;
+                handle_connection(&mut stream, &store)?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if shutdown.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+                if shutdown.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+#[cfg(unix)]
+static SHUTDOWN: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+
+#[cfg(unix)]
+extern "C" fn on_signal(_signum: i32) {
+    if let Some(flag) = SHUTDOWN.get() {
+        flag.store(true, Ordering::SeqCst);
+    }
+}
+
+#[cfg(unix)]
+unsafe extern "C" {
+    fn signal(signum: i32, handler: usize) -> usize;
+}
+
+/// Registra handlers de SIGINT (2) e SIGTERM (15) que setam `shutdown`.
+///
+/// O handler é registrado uma única vez por processo: a primeira
+/// instalação vence e chamadas seguintes são ignoradas. O handler só
+/// faz `shutdown.store(true, Ordering::SeqCst)` (sem I/O/alloc).
+#[cfg(unix)]
+pub fn install_signal_handlers(shutdown: Arc<AtomicBool>) {
+    if SHUTDOWN.set(shutdown).is_err() {
+        return;
+    }
+    unsafe {
+        signal(2, on_signal as *const () as usize);
+        signal(15, on_signal as *const () as usize);
+    }
+}
+
+/// No-op fora de unix.
+#[cfg(not(unix))]
+pub fn install_signal_handlers(_shutdown: Arc<AtomicBool>) {}
 
 fn handle_connection(stream: &mut TcpStream, store: &Store) -> ok_core::Result<()> {
     let mut buffer: Vec<u8> = Vec::new();
@@ -340,7 +442,7 @@ mod tests {
         assert_ne!(addr.port(), 0);
 
         std::thread::spawn(move || {
-            let _ = serve(listener, store);
+            let _ = serve(listener, store, Arc::new(AtomicBool::new(false)));
         });
 
         let mut stream = TcpStream::connect(addr).expect("conectar ao servidor");
@@ -360,5 +462,75 @@ mod tests {
         assert!(raw.ends_with("ok"), "resposta: {raw:?}");
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn health_response(addr: std::net::SocketAddr) -> String {
+        let mut stream = TcpStream::connect(addr).expect("conectar ao servidor");
+        stream
+            .write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .expect("escrever requisição");
+        let mut raw = String::new();
+        stream.read_to_string(&mut raw).expect("ler resposta");
+        raw
+    }
+
+    #[test]
+    fn gc_periodico_remove_expirado_e_servidor_continua_servindo() {
+        let (root, store) = empty_store("gc-periodico");
+        store
+            .put(
+                "exp001",
+                "a.txt",
+                "text/plain",
+                b"oi",
+                Some(Duration::from_secs(1)),
+            )
+            .expect("put com TTL de 1 s");
+        let listener = bind(0).expect("bind na porta 0");
+        let addr = listener.local_addr().expect("endereço local");
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let flag = shutdown.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = serve_with_gc_interval(listener, store, flag, Duration::from_millis(200));
+            let _ = tx.send(result);
+        });
+
+        std::thread::sleep(Duration::from_millis(1_600));
+        assert!(
+            !root.join("exp001").exists(),
+            "GC automático deve remover a prévia expirada"
+        );
+        let raw = health_response(addr);
+        assert!(
+            raw.starts_with("HTTP/1.1 200"),
+            "health deve continuar respondendo 200: {raw:?}"
+        );
+
+        shutdown.store(true, Ordering::SeqCst);
+        let result = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("serve deve retornar após a flag de shutdown");
+        assert!(result.is_ok(), "serve deve retornar Ok(()): {result:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn shutdown_por_flag_retorna_ok() {
+        let (_root, store) = empty_store("shutdown-flag");
+        let listener = bind(0).expect("bind na porta 0");
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let flag = shutdown.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(serve(listener, store, flag));
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        shutdown.store(true, Ordering::SeqCst);
+        let result = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("serve deve retornar após a flag de shutdown");
+        assert!(result.is_ok(), "serve deve retornar Ok(()): {result:?}");
+        let _ = std::fs::remove_dir_all(&_root);
     }
 }

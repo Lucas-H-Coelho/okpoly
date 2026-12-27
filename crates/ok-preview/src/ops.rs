@@ -11,6 +11,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::store::{PreviewMeta, preview_dir, read_meta, write_meta};
 
+/// Limite padrão de disco do store, em bytes (1 GiB).
+pub const DEFAULT_MAX_STORE_BYTES: u64 = 1_073_741_824;
+
 /// `true` quando a prévia descrita por `meta` já venceu em `now`.
 ///
 /// Reconstrói o instante de criação a partir de `meta.created_unix`
@@ -26,12 +29,68 @@ pub fn is_expired_meta(meta: &PreviewMeta, now: SystemTime) -> bool {
 #[derive(Debug, Clone)]
 pub struct Store {
     root: PathBuf,
+    max_bytes: Option<u64>,
 }
 
 impl Store {
-    /// Cria um `Store` enraizado em `root`.
+    /// Cria um `Store` enraizado em `root`, sem limite de disco.
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            max_bytes: None,
+        }
+    }
+
+    /// Cria um `Store` enraizado em `root` com limite de disco `max_bytes`.
+    pub fn with_max_bytes(root: PathBuf, max_bytes: u64) -> Self {
+        Self {
+            root,
+            max_bytes: Some(max_bytes),
+        }
+    }
+
+    /// Soma `meta.size` de todas as entradas legíveis de `root`.
+    ///
+    /// Entradas sem `meta.json` legível são ignoradas; um `root`
+    /// inexistente vale como total `0`.
+    fn current_total_bytes(&self) -> ok_core::Result<u64> {
+        let entries = match std::fs::read_dir(&self.root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(error.into()),
+        };
+        let mut total = 0_u64;
+        for entry in entries {
+            let Ok(entry) = entry else {
+                continue;
+            };
+            if let Ok(meta) = read_meta(&entry.path()) {
+                total = total.saturating_add(meta.size);
+            }
+        }
+        Ok(total)
+    }
+
+    /// Verifica o limite de disco antes de gravar, se houver limite.
+    ///
+    /// Re-put do mesmo `id` substitui a prévia anterior: o `size` da
+    /// prévia existente com o mesmo `id` é subtraído do total antes da
+    /// comparação. Quando excedido, devolve erro de execução (exit 1)
+    /// sem escrever arquivo nem `meta.json`.
+    fn check_disk_limit(&self, id: &str, data_len: u64) -> ok_core::Result<()> {
+        let Some(max_bytes) = self.max_bytes else {
+            return Ok(());
+        };
+        let mut total = self.current_total_bytes()?;
+        if let Ok(previous) = read_meta(&preview_dir(&self.root, id)) {
+            total = total.saturating_sub(previous.size);
+        }
+        if total.saturating_add(data_len) > max_bytes {
+            return Err(ok_core::OkError::execution(format!(
+                "limite de disco excedido: total {total} + novo {data_len} > limite {max_bytes}"
+            )));
+        }
+        Ok(())
     }
 
     /// Grava `data` como prévia `id` com nome `name`.
@@ -50,6 +109,7 @@ impl Store {
         ttl: Option<Duration>,
     ) -> ok_core::Result<PreviewMeta> {
         let sanitized = ok_core::sanitize_relative_path(name)?;
+        self.check_disk_limit(id, data.len() as u64)?;
         let dir = preview_dir(&self.root, id);
         let path = ok_core::resolve_within(&dir, &sanitized)?;
         if let Some(parent) = path.parent() {
@@ -290,6 +350,56 @@ mod tests {
         assert_eq!(data, b"novo");
 
         assert_eq!(store.gc().expect("gc sem vencidos"), 0);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn limite_de_disco_bloqueia_put_sem_escrever() {
+        let root = unique_temp_dir("limite-disco");
+        let store = Store::with_max_bytes(root.clone(), 10);
+
+        store
+            .put("a1", "a.txt", "text/plain", b"123456", None)
+            .expect("put de 6 bytes ok");
+        let error = store
+            .put("b2", "b.txt", "text/plain", b"123456", None)
+            .expect_err("segundo put de 6 bytes deve falhar");
+        assert_eq!(error.exit_code(), 1, "{error}");
+        assert!(
+            error.to_string().contains("limite de disco excedido"),
+            "mensagem: {error}"
+        );
+        assert!(
+            !preview_dir(&root, "b2").exists(),
+            "diretório da prévia rejeitada não deve ser criado"
+        );
+
+        store
+            .put("c3", "c.txt", "text/plain", b"1234", None)
+            .expect("put de 4 bytes ok (total 10)");
+        let error = store
+            .put("d4", "d.txt", "text/plain", b"1", None)
+            .expect_err("put de 1 byte deve falhar (total 11 > 10)");
+        assert_eq!(error.exit_code(), 1, "{error}");
+        assert!(!preview_dir(&root, "d4").exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn limite_de_disco_reput_subtrai_size_antigo() {
+        let root = unique_temp_dir("limite-disco-reput");
+        let store = Store::with_max_bytes(root.clone(), 10);
+
+        store
+            .put("x", "x.txt", "text/plain", b"123456", None)
+            .expect("put inicial de 6 bytes");
+        let meta = store
+            .put("x", "x.txt", "text/plain", b"12345678", None)
+            .expect("re-put de 8 bytes ok (size antigo subtraído)");
+        assert_eq!(meta.size, 8);
+        assert_eq!(store.stat("x").expect("stat").size, 8);
 
         let _ = std::fs::remove_dir_all(&root);
     }

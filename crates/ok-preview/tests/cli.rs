@@ -151,3 +151,61 @@ fn erro_de_uso_com_json_emite_envelope_de_erro_e_exit_code_2() {
     assert_eq!(json["ok"], serde_json::json!(false), "{json}");
     assert_eq!(json["error"]["exit_code"], serde_json::json!(2), "{json}");
 }
+
+#[cfg(unix)]
+#[test]
+fn serve_shutdown_graceful_por_sigterm() {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::process::{Child, Command};
+    use std::time::{Duration, Instant};
+
+    let root = unique_temp_dir("sigterm");
+    let root_arg = root.display().to_string();
+    let mut child: Child = Command::new(env!("CARGO_BIN_EXE_okshot"))
+        .args(["serve", "--port", "4181", "--root", &root_arg])
+        .spawn()
+        .expect("spawn okshot serve");
+
+    // Poll em /health até responder 200 ou timeout (sem sleep fixo longo).
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut healthy = false;
+    while Instant::now() < deadline {
+        if let Ok(mut stream) = TcpStream::connect("127.0.0.1:4181") {
+            let _ = stream.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+            let mut raw = String::new();
+            if stream.read_to_string(&mut raw).is_ok() && raw.starts_with("HTTP/1.1 200") {
+                healthy = true;
+                break;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(healthy, "servidor não respondeu /health em 10 s");
+
+    let pid = child.id().to_string();
+    let status = Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .expect("kill disponível");
+    assert!(status.success(), "kill -TERM falhou: {status:?}");
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut exit_status = None;
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                exit_status = Some(status);
+                break;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(err) => panic!("falha ao aguardar término do processo: {err}"),
+        }
+    }
+    let status = exit_status.expect("processo não terminou após SIGTERM em 10 s");
+    assert!(
+        status.success(),
+        "shutdown graceful deve terminar com exit 0, obtido: {status:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

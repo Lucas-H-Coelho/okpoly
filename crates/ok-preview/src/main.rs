@@ -7,11 +7,14 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use ok_core::{Envelope, OkError, Result};
 use ok_preview::{
-    DEFAULT_PORT, PreviewMeta, Store, bind, default_store_root, id_for, preview_dir, serve,
+    DEFAULT_MAX_STORE_BYTES, DEFAULT_PORT, PreviewMeta, Store, bind, default_store_root, id_for,
+    install_signal_handlers, preview_dir, serve,
 };
 use serde::Serialize;
 
@@ -241,7 +244,13 @@ fn run_put(args: &Args) -> Result<()> {
         }],
         BTreeMap::new(),
     );
-    let meta = Store::new(root.clone()).put(&id, &name, &content_type, &data, ttl)?;
+    let meta = Store::with_max_bytes(root.clone(), DEFAULT_MAX_STORE_BYTES).put(
+        &id,
+        &name,
+        &content_type,
+        &data,
+        ttl,
+    )?;
     let output = PutOutput {
         id: meta.id.clone(),
         path: preview_dir(&root, &meta.id)
@@ -337,6 +346,11 @@ fn run_serve(args: &Args) -> Result<()> {
     let root = resolve_root(args)?;
     let port = args.port.unwrap_or(DEFAULT_PORT);
     let listener = bind(port)?;
+    // Shutdown graceful: handlers de SIGINT/SIGTERM setam a flag
+    // (registrados uma única vez por processo); `serve` retorna
+    // `Ok(())` ao ver a flag e o processo termina com exit 0.
+    let shutdown = Arc::new(AtomicBool::new(false));
+    install_signal_handlers(shutdown.clone());
     emit_json(
         args.json,
         ServeOutput {
@@ -349,7 +363,11 @@ fn run_serve(args: &Args) -> Result<()> {
             root.display()
         ),
     )?;
-    serve(listener, Store::new(root))
+    serve(
+        listener,
+        Store::with_max_bytes(root, DEFAULT_MAX_STORE_BYTES),
+        shutdown,
+    )
 }
 
 fn dispatch(args: &Args) -> Result<()> {
