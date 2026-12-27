@@ -1,4 +1,8 @@
-# Roadmap
+# Roadmap (visão macro)
+
+> O passo a passo detalhado de cada aplicação fica no `ROADMAP.md` e no `KANBAN.md` **dentro da própria pasta**
+> (`crates/ok-core/`, `crates/ok-audio/`, `crates/ok-mesh/`, …, `studio/`, `skills/`).
+> Como o Glimmer executa os cartões: [`build-playbook.md`](build-playbook.md).
 
 ## Fase 0 — Esqueleto (atual)
 

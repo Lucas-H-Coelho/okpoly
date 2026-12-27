@@ -69,8 +69,9 @@ okpoly/
 │   ├── ok-registry/     # ok-registry (okregistry)
 │   └── ok-cli/          # CLI umbrella okpoly
 ├── cli/                 # exemplos/instalação do binário okpoly
-├── studio/              # UI web (Poly Studio)
-├── skills/              # skills do agente (manual de operação)
+├── KANBAN.md            # kanban global de épicos (fluxo do Glimmer em docs/build-playbook.md)
+├── studio/              # UI web (Poly Studio) — com ROADMAP.md e KANBAN.md próprios
+├── skills/              # skills do agente — com ROADMAP.md e KANBAN.md próprios
 ├── schemas/             # JSON Schemas das DSLs e manifests
 ├── examples/            # projetos de exemplo (mini-games e assets)
 ├── data/                # (IGNORADO pelo git) projetos locais: data/<ferramenta>/<projeto>/<asset>/

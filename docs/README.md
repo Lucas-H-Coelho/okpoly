@@ -6,3 +6,4 @@
 - [Workflow com IA](workflow.md) — o loop código → build → medir → foto → crítica → iterar.
 - [Skills](skills.md) — como as skills ensinam o agente e o que entra em cada uma.
 - [Roadmap](roadmap.md) — fases e entregas.
+- [Playbook de construção](build-playbook.md) — como o Glimmer executa cartões do kanban (`KANBAN.md` global + um por pasta).

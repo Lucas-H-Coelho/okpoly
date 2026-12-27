@@ -10,7 +10,7 @@ Regras: [`../../docs/build-playbook.md`](../../docs/build-playbook.md). WIP = 1.
 - [ ] **AUD-7** — skill `ok-audio` + rubrica + testes golden → aceite: skill-check verde
 
 ## Pronto para fazer
-- [ ] **AUD-2** — motor DSP determinístico 48 kHz → WAV 16/24-bit → aceite: seed fixa = mesmo hash
+- [ ] **AUD-3** — OGG Vorbis (+ `--export flac|mp3|mid`) → aceite: ffprobe valida
 
 ## Em andamento
 _(vazio)_
@@ -20,6 +20,7 @@ _(vazio)_
 
 ## Feito
 - [x] **AUD-1** — schema `.aok` v1 (oscilador, ruído, ADSR, ganho, filtro, sequencer) + validador → aceite: exemplos válidos e inválidos rejeitados
+- [x] **AUD-2** — motor DSP determinístico 48 kHz → WAV 16/24-bit → aceite: seed fixa = mesmo hash
 
 ## Bloqueios
 _(vazio)_
