@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "channels": 1,
+  "seed": 42,
+  "master": {
+    "gain": 0.8,
+    "filter": { "type": "lowpass", "cutoff_hz": 8000.0, "resonance": 0.1 }
+  },
+  "instruments": [
+    {
+      "name": "lead",
+      "oscillator": { "type": "sawtooth", "frequency": 440.0, "detune_cents": 0.0 },
+      "adsr": { "attack": 0.01, "decay": 0.1, "sustain": 0.7, "release": 0.2 },
+      "gain": 0.5
+    },
+    {
+      "name": "hat",
+      "oscillator": { "type": "noise", "detune_cents": 0.0 },
+      "adsr": { "attack": 0.001, "decay": 0.05, "sustain": 0.0, "release": 0.05 },
+      "gain": 0.3,
+      "filter": { "type": "highpass", "cutoff_hz": 6000.0, "resonance": 0.2 }
+    }
+  ],
+  "sequencer": {
+    "bpm": 120.0,
+    "steps": [
+      { "instrument": "lead", "note": "C4", "start_step": 0, "duration_steps": 2, "velocity": 0.9 },
+      { "instrument": "lead", "note": "E4", "start_step": 2, "duration_steps": 2, "velocity": 0.8 },
+      { "instrument": "hat", "note": "C5", "start_step": 4, "duration_steps": 1, "velocity": 0.6 }
+    ]
+  }
+}

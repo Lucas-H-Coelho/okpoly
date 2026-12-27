@@ -3,4 +3,5 @@ resolver = "3"
 members = [
     "crates/ok-core",
     "crates/ok-preview",
+    "crates/ok-audio",
 ]

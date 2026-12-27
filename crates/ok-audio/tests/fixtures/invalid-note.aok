@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "instruments": [
+    {
+      "name": "lead",
+      "oscillator": { "type": "sawtooth", "frequency": 440.0, "detune_cents": 0.0 },
+      "adsr": { "attack": 0.01, "decay": 0.1, "sustain": 0.7, "release": 0.2 },
+      "gain": 0.5
+    }
+  ],
+  "sequencer": {
+    "bpm": 120.0,
+    "steps": [
+      { "instrument": "lead", "note": "H4", "start_step": 0, "duration_steps": 2, "velocity": 0.9 }
+    ]
+  }
+}

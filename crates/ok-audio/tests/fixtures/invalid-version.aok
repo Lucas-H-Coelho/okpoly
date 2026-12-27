@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "instruments": [
+    {
+      "name": "lead",
+      "oscillator": { "type": "sawtooth", "frequency": 440.0, "detune_cents": 0.0 },
+      "adsr": { "attack": 0.01, "decay": 0.1, "sustain": 0.7, "release": 0.2 },
+      "gain": 0.5
+    }
+  ]
+}
